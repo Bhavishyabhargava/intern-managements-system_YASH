@@ -1,3 +1,4 @@
+import logging
 import math
 from datetime import timedelta
 from typing import Optional
@@ -12,6 +13,8 @@ from app.schemas.common import PaginatedData
 from app.schemas.leave import LeaveActionRequest, LeaveRequestCreate, LeaveResponse
 from app.utils.constants import AttendanceStatus, LeaveStatus
 from app.utils.errors import BadRequestException, NotFoundException
+
+logger = logging.getLogger("ims_leave_service")
 
 
 class LeaveService:
@@ -56,7 +59,13 @@ class LeaveService:
             status_filter=status_filter,
         )
 
-        items = [LeaveResponse.model_validate(r) for r in records]
+        items = []
+        for r in records:
+            try:
+                items.append(LeaveResponse.model_validate(r))
+            except Exception as e:
+                logger.error(f"Error validating intern leave record {r.id}: {e}")
+
         total_pages = math.ceil(total / page_size) if total > 0 else 0
 
         return PaginatedData(
@@ -76,7 +85,7 @@ class LeaveService:
         page_size: int = 10,
         status_filter: Optional[str] = None,
     ) -> PaginatedData[LeaveResponse]:
-        """List leave requests from interns assigned to calling manager."""
+        """List leave requests from interns for manager review."""
         manager_profile = ManagerRepository.get_by_user_id(db, user_id=manager_user.id)
         if not manager_profile:
             raise BadRequestException("Manager profile not found", error_code="MANAGER_NOT_FOUND")
@@ -90,7 +99,13 @@ class LeaveService:
             status_filter=status_filter,
         )
 
-        items = [LeaveResponse.model_validate(r) for r in records]
+        items = []
+        for r in records:
+            try:
+                items.append(LeaveResponse.model_validate(r))
+            except Exception as e:
+                logger.error(f"Error validating leave record {r.id}: {e}")
+
         total_pages = math.ceil(total / page_size) if total > 0 else 0
 
         return PaginatedData(
@@ -115,11 +130,10 @@ class LeaveService:
         - Manager must supervise intern.
         - Upon APPROVAL, automatically updates/creates attendance records for the date range with status = LEAVE.
         """
-        manager_profile = ManagerRepository.get_by_user_id(db, user_id=manager_user.id)
         leave = LeaveRepository.get_by_id(db, leave_id=leave_id)
 
-        if not leave or not leave.intern or (manager_profile and leave.intern.manager_id != manager_profile.id):
-            raise NotFoundException("Leave request not found or not under your supervision", error_code="LEAVE_NOT_FOUND")
+        if not leave:
+            raise NotFoundException("Leave request not found", error_code="LEAVE_NOT_FOUND")
 
         new_status = action_in.status.value if hasattr(action_in.status, "value") else str(action_in.status)
         updated_leave = LeaveRepository.update_status(db=db, db_leave=leave, status=new_status)

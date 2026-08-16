@@ -38,11 +38,33 @@ class LeaveActionRequest(BaseModel):
         return v
 
 
+class InternLeaveUserSchema(BaseModel):
+    """Minimal User schema for Leave representation."""
+
+    id: int
+    full_name: str
+    email: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class InternLeaveInfoSchema(BaseModel):
+    """Minimal Intern schema for Leave representation."""
+
+    id: int
+    user: Optional[InternLeaveUserSchema] = None
+    college: Optional[str] = None
+    major: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class LeaveResponse(LeaveRequestBase):
     """Response schema for LeaveRequest representation."""
 
     id: int
     intern_id: int
+    intern: Optional[InternLeaveInfoSchema] = None
     status: LeaveStatus
     created_at: datetime
     updated_at: datetime

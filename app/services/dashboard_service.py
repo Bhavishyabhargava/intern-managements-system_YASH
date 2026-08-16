@@ -45,8 +45,10 @@ class DashboardService:
         if not manager_profile:
             raise BadRequestException("Manager profile not found", error_code="MANAGER_NOT_FOUND")
 
-        # 1. Interns count
-        interns_count = db.query(Intern).filter(Intern.manager_id == manager_profile.id).count()
+        # 1. Interns count (assigned to this manager or unassigned self-registered interns)
+        interns_count = db.query(Intern).filter(
+            (Intern.manager_id == manager_profile.id) | (Intern.manager_id == None)
+        ).count()
 
         # 2. Projects metrics
         projects_count = db.query(Project).filter(Project.manager_id == manager_profile.id).count()
@@ -72,7 +74,7 @@ class DashboardService:
         # 4. Today's team attendance summary
         today_date = datetime.utcnow().date()
         att_query = db.query(Attendance).join(Intern, Attendance.intern_id == Intern.id).filter(
-            Intern.manager_id == manager_profile.id,
+            (Intern.manager_id == manager_profile.id) | (Intern.manager_id == None),
             Attendance.date == today_date,
         )
         attendance_today_summary = {
@@ -84,7 +86,7 @@ class DashboardService:
 
         # 5. Pending leave requests count
         pending_leaves_count = db.query(LeaveRequest).join(Intern, LeaveRequest.intern_id == Intern.id).filter(
-            Intern.manager_id == manager_profile.id,
+            (Intern.manager_id == manager_profile.id) | (Intern.manager_id == None),
             LeaveRequest.status == LeaveStatus.PENDING.value,
         ).count()
 
@@ -129,6 +131,19 @@ class DashboardService:
         today_record = att_query.filter(Attendance.date == today_date).first()
         today_attendance_status = today_record.status if today_record else "NOT_MARKED"
 
+        # 4. Manager contact info
+        manager_info = None
+        if intern_profile.manager_id:
+            mgr = db.query(Manager).filter(Manager.id == intern_profile.manager_id).first()
+            if mgr and mgr.user:
+                manager_info = {
+                    "id": mgr.id,
+                    "full_name": mgr.user.full_name,
+                    "email": mgr.user.email,
+                    "department": mgr.department,
+                    "phone": mgr.phone,
+                }
+
         return InternDashboardResponse(
             assigned_tasks_count=assigned_tasks_count,
             completed_tasks_count=completed_tasks_count,
@@ -137,4 +152,5 @@ class DashboardService:
             overall_task_progress_percentage=overall_task_progress_percentage,
             attendance_summary=attendance_summary,
             today_attendance_status=today_attendance_status,
+            manager=manager_info,
         )

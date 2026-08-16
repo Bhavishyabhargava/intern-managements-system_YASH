@@ -141,7 +141,7 @@ class InternResponse(BaseModel):
 
     id: int
     user: UserResponse
-    manager_id: int
+    manager_id: Optional[int] = None
     college: Optional[str] = None
     major: Optional[str] = None
     created_at: datetime

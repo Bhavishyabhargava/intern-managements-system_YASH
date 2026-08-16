@@ -53,8 +53,10 @@ class LeaveRepository:
         limit: int = 10,
         status_filter: Optional[str] = None,
     ) -> Tuple[List[LeaveRequest], int]:
-        """List leave requests from interns assigned under a specific manager."""
-        query = db.query(LeaveRequest).join(Intern, LeaveRequest.intern_id == Intern.id).filter(Intern.manager_id == manager_id)
+        """List leave requests from interns assigned under a specific manager or unassigned."""
+        query = db.query(LeaveRequest).join(Intern, LeaveRequest.intern_id == Intern.id).filter(
+            (Intern.manager_id == manager_id) | (Intern.manager_id == None)
+        )
 
         if status_filter:
             query = query.filter(LeaveRequest.status == status_filter)

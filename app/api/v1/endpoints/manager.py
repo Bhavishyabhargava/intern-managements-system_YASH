@@ -185,6 +185,32 @@ def update_intern(
     )
 
 
+@router.delete(
+    "/interns/{intern_id}",
+    response_model=ResponseModel[dict],
+    status_code=status.HTTP_200_OK,
+    summary="Manager Delete Intern API",
+    description="Remove an assigned intern under manager supervision.",
+)
+def delete_intern(
+    intern_id: int,
+    db: Session = Depends(get_db),
+    current_manager: User = Depends(get_current_manager),
+):
+    """Manager route handler for deleting an assigned intern."""
+    ManagerService.delete_intern(
+        db=db,
+        manager_user=current_manager,
+        intern_id=intern_id,
+    )
+    return ResponseModel(
+        success=True,
+        message="Intern profile removed successfully",
+        data={"intern_id": intern_id},
+    )
+
+
+
 @router.get(
     "/interns/{intern_id}/attendance",
     response_model=PaginatedResponseModel[AttendanceResponse],

@@ -1,4 +1,4 @@
-from typing import Dict
+from typing import Dict, Optional
 from pydantic import BaseModel, ConfigDict
 
 
@@ -30,6 +30,18 @@ class ManagerDashboardResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ManagerInfoResponse(BaseModel):
+    """Schema for reporting manager details on intern dashboard."""
+
+    id: int
+    full_name: str
+    email: str
+    department: Optional[str] = None
+    phone: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class InternDashboardResponse(BaseModel):
     """Schema for Intern Dashboard summary metrics."""
 
@@ -40,5 +52,6 @@ class InternDashboardResponse(BaseModel):
     overall_task_progress_percentage: float
     attendance_summary: Dict[str, int]
     today_attendance_status: str
+    manager: Optional[ManagerInfoResponse] = None
 
     model_config = ConfigDict(from_attributes=True)

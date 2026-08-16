@@ -60,12 +60,32 @@ class TaskUpdateIntern(BaseModel):
         return v
 
 
+class InternTaskUserSchema(BaseModel):
+    """Minimal User schema for Task representation."""
+
+    id: int
+    full_name: str
+    email: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class InternTaskInfoSchema(BaseModel):
+    """Minimal Intern schema for Task representation."""
+
+    id: int
+    user: Optional[InternTaskUserSchema] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class TaskResponse(TaskBase):
     """Response schema for Task representation."""
 
     id: int
     project_id: int
     intern_id: Optional[int] = None
+    intern: Optional[InternTaskInfoSchema] = None
     status: TaskStatus
     progress: int
     created_at: datetime

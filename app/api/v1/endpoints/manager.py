@@ -7,6 +7,7 @@ from app.schemas.attendance import AttendanceResponse
 from app.schemas.common import PaginatedResponseModel, ResponseModel
 from app.schemas.dashboard import ManagerDashboardResponse
 from app.schemas.leave import LeaveActionRequest, LeaveResponse
+from app.schemas.notification import ScheduleMeetingRequest, ScheduleMeetingResponse
 from app.schemas.project import ProjectCreate, ProjectResponse, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskResponse, TaskUpdateManager
 from app.schemas.user import InternCreate, InternResponse, InternUpdate, ManagerResponse
@@ -72,14 +73,7 @@ def get_profile(
     response_model=ResponseModel[InternResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Manager Register Intern API",
-    description="""
-    Register a new Intern under the logged-in Manager.
-    
-    Validation & Authorization:
-    - Protected by `get_current_manager` (Manager role required).
-    - Creates User record with `role=INTERN` and `is_active=True`.
-    - Automatically assigns intern to logged-in manager's ID.
-    """,
+    description="Register a new Intern assigned directly under this manager's department.",
 )
 def register_intern(
     intern_in: InternCreate,
@@ -87,16 +81,16 @@ def register_intern(
     current_manager: User = Depends(get_current_manager),
 ):
     """Manager route handler for registering an intern."""
-    created_intern = ManagerService.register_intern(
+    new_intern = ManagerService.register_intern(
         db=db,
         manager_user=current_manager,
         intern_in=intern_in,
     )
-    intern_response = InternResponse.model_validate(created_intern)
+    intern_response = InternResponse.model_validate(new_intern)
 
     return ResponseModel(
         success=True,
-        message="Intern registered successfully",
+        message="Intern registered successfully under your department",
         data=intern_response,
     )
 
@@ -105,26 +99,28 @@ def register_intern(
     "/interns",
     response_model=PaginatedResponseModel[InternResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager List Assigned Interns API",
-    description="List all interns assigned to the logged-in Manager with pagination.",
+    summary="Manager List Department Interns API",
+    description="List and search all interns assigned to the authenticated manager with pagination.",
 )
-def list_assigned_interns(
-    page: int = Query(1, ge=1, description="Page number starting from 1"),
+def list_interns(
+    page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=100, description="Items per page"),
+    search: Optional[str] = Query(None, description="Search query by name, email, or department"),
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for listing assigned interns."""
-    paginated_interns = ManagerService.list_assigned_interns(
+    """Manager route handler for listing supervised interns."""
+    paginated_interns = ManagerService.list_interns(
         db=db,
         manager_user=current_manager,
         page=page,
         page_size=page_size,
+        search=search,
     )
 
     return PaginatedResponseModel(
         success=True,
-        message="Assigned interns retrieved successfully",
+        message="Interns retrieved successfully",
         data=paginated_interns,
     )
 
@@ -133,15 +129,15 @@ def list_assigned_interns(
     "/interns/{intern_id}",
     response_model=ResponseModel[InternResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager Get Intern Details API",
-    description="Get details of a specific assigned intern under manager supervision.",
+    summary="Manager View Intern Detail API",
+    description="Fetch full profile details for a specific supervised intern.",
 )
 def get_intern_detail(
     intern_id: int,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for fetching an assigned intern's detail."""
+    """Manager route handler for viewing intern details."""
     intern = ManagerService.get_intern_detail(
         db=db,
         manager_user=current_manager,
@@ -156,12 +152,12 @@ def get_intern_detail(
     )
 
 
-@router.patch(
+@router.put(
     "/interns/{intern_id}",
     response_model=ResponseModel[InternResponse],
     status_code=status.HTTP_200_OK,
     summary="Manager Update Intern Profile API",
-    description="Update profile details (college, major, full_name) for an assigned intern.",
+    description="Update profile details (major, start date, end date) for a supervised intern.",
 )
 def update_intern(
     intern_id: int,
@@ -169,7 +165,7 @@ def update_intern(
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for updating an assigned intern."""
+    """Manager route handler for updating intern profile."""
     updated_intern = ManagerService.update_intern(
         db=db,
         manager_user=current_manager,
@@ -180,88 +176,86 @@ def update_intern(
 
     return ResponseModel(
         success=True,
-        message="Intern profile updated successfully",
+        message="Intern updated successfully",
         data=intern_response,
     )
 
 
 @router.delete(
     "/interns/{intern_id}",
-    response_model=ResponseModel[dict],
+    response_model=ResponseModel[None],
     status_code=status.HTTP_200_OK,
-    summary="Manager Delete Intern API",
-    description="Remove an assigned intern under manager supervision.",
+    summary="Manager Delete Intern Profile API",
+    description="Delete/remove an intern assigned to this manager.",
 )
 def delete_intern(
     intern_id: int,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for deleting an assigned intern."""
+    """Manager route handler for deleting an intern."""
     ManagerService.delete_intern(
         db=db,
         manager_user=current_manager,
         intern_id=intern_id,
     )
+
     return ResponseModel(
         success=True,
-        message="Intern profile removed successfully",
-        data={"intern_id": intern_id},
+        message="Intern deleted successfully",
+        data=None,
     )
 
 
+# --- 📹 1-on-1 Google Meet Sync Scheduler Endpoint ---
 
-@router.get(
-    "/interns/{intern_id}/attendance",
-    response_model=PaginatedResponseModel[AttendanceResponse],
-    status_code=status.HTTP_200_OK,
-    summary="Manager View Intern Attendance API",
-    description="Fetch attendance history for an assigned intern under manager supervision.",
+@router.post(
+    "/meetings/schedule",
+    response_model=ResponseModel[ScheduleMeetingResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Manager Schedule 1-on-1 Sync Meeting API",
+    description="Schedule a 1-on-1 Google Meet sync with an intern and send live in-app and email notifications.",
 )
-def get_intern_attendance_manager(
-    intern_id: int,
-    page: int = Query(1, ge=1, description="Page number starting from 1"),
-    page_size: int = Query(10, ge=1, le=100, description="Items per page"),
+def schedule_meeting(
+    payload: ScheduleMeetingRequest,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for viewing an intern's attendance."""
-    paginated_attendance = AttendanceService.get_manager_intern_attendance(
+    """Manager route handler for scheduling a 1-on-1 meeting."""
+    result = ManagerService.schedule_sync_meeting(
         db=db,
         manager_user=current_manager,
-        intern_id=intern_id,
-        page=page,
-        page_size=page_size,
+        payload=payload,
     )
 
-    return PaginatedResponseModel(
+    return ResponseModel(
         success=True,
-        message="Intern attendance retrieved successfully",
-        data=paginated_attendance,
+        message="1-on-1 meeting scheduled and intern notified successfully",
+        data=result,
     )
 
 
-# --- Manager Project Routes (Phase 13) ---
+# --- Manager Project Routes ---
 
 @router.post(
     "/projects",
     response_model=ResponseModel[ProjectResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Manager Create Project API",
-    description="Create a new Project owned by the logged-in Manager.",
+    description="Create a new project associated with this manager.",
 )
 def create_project(
     project_in: ProjectCreate,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for creating a project."""
-    project = ProjectService.create_project(
+    """Manager route handler for creating a new project."""
+    new_project = ProjectService.create_project(
         db=db,
         manager_user=current_manager,
         project_in=project_in,
     )
-    project_response = ProjectResponse.model_validate(project)
+    project_response = ProjectResponse.model_validate(new_project)
 
     return ResponseModel(
         success=True,
@@ -274,17 +268,17 @@ def create_project(
     "/projects",
     response_model=PaginatedResponseModel[ProjectResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager List Projects API",
-    description="List all projects owned by the logged-in Manager with pagination and status filter.",
+    summary="Manager List Department Projects API",
+    description="List all projects created by or assigned to this manager with pagination.",
 )
 def list_projects(
-    page: int = Query(1, ge=1, description="Page number starting from 1"),
+    page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=100, description="Items per page"),
-    status: Optional[str] = Query(None, description="Filter by project status (ACTIVE, COMPLETED)"),
+    status: Optional[str] = Query(None, description="Filter by project status"),
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for listing owned projects."""
+    """Manager route handler for listing projects."""
     paginated_projects = ProjectService.list_projects(
         db=db,
         manager_user=current_manager,
@@ -304,15 +298,15 @@ def list_projects(
     "/projects/{project_id}",
     response_model=ResponseModel[ProjectResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager Get Project Details API",
-    description="Get details of a specific project owned by the logged-in Manager.",
+    summary="Manager View Project Detail API",
+    description="Fetch project details including assigned tasks and interns count.",
 )
 def get_project_detail(
     project_id: int,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for fetching a project detail."""
+    """Manager route handler for viewing a specific project."""
     project = ProjectService.get_project_detail(
         db=db,
         manager_user=current_manager,
@@ -327,12 +321,12 @@ def get_project_detail(
     )
 
 
-@router.patch(
+@router.put(
     "/projects/{project_id}",
     response_model=ResponseModel[ProjectResponse],
     status_code=status.HTTP_200_OK,
     summary="Manager Update Project API",
-    description="Update project details or status for a project owned by the logged-in Manager.",
+    description="Update project name, description, or status (ACTIVE / COMPLETED).",
 )
 def update_project(
     project_id: int,
@@ -358,10 +352,10 @@ def update_project(
 
 @router.delete(
     "/projects/{project_id}",
-    response_model=ResponseModel[dict],
+    response_model=ResponseModel[None],
     status_code=status.HTTP_200_OK,
     summary="Manager Delete Project API",
-    description="Delete a project owned by the logged-in Manager.",
+    description="Delete a project managed by the authenticated manager.",
 )
 def delete_project(
     project_id: int,
@@ -378,35 +372,35 @@ def delete_project(
     return ResponseModel(
         success=True,
         message="Project deleted successfully",
-        data={"project_id": project_id},
+        data=None,
     )
 
 
-# --- Manager Task Routes (Phase 14) ---
+# --- Manager Task Routes ---
 
 @router.post(
     "/tasks",
     response_model=ResponseModel[TaskResponse],
     status_code=status.HTTP_201_CREATED,
-    summary="Manager Create & Assign Task API",
-    description="Create a new task within an owned project and assign it to an intern.",
+    summary="Manager Create and Assign Task API",
+    description="Create a new task and assign it to an intern on a specific project.",
 )
-def create_task_manager(
+def create_task(
     task_in: TaskCreate,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for task creation and assignment."""
-    task = TaskService.create_task_manager(
+    """Manager route handler for creating and assigning tasks."""
+    new_task = TaskService.create_task_manager(
         db=db,
         manager_user=current_manager,
         task_in=task_in,
     )
-    task_response = TaskResponse.model_validate(task)
+    task_response = TaskResponse.model_validate(new_task)
 
     return ResponseModel(
         success=True,
-        message="Task created successfully",
+        message="Task created and assigned successfully",
         data=task_response,
     )
 
@@ -415,15 +409,15 @@ def create_task_manager(
     "/tasks",
     response_model=PaginatedResponseModel[TaskResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager List Tasks API",
-    description="List all tasks created in owned projects with filters for project_id, intern_id, and status.",
+    summary="Manager List Department Tasks API",
+    description="List all tasks managed by this manager with optional filtering by status, project_id, and intern_id.",
 )
-def list_tasks_manager(
-    page: int = Query(1, ge=1, description="Page number starting from 1"),
+def list_tasks(
+    page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=100, description="Items per page"),
-    project_id: Optional[int] = Query(None, description="Filter by project ID"),
-    intern_id: Optional[int] = Query(None, description="Filter by assigned intern ID"),
     status: Optional[str] = Query(None, description="Filter by task status"),
+    project_id: Optional[int] = Query(None, description="Filter by project ID"),
+    intern_id: Optional[int] = Query(None, description="Filter by intern ID"),
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
@@ -445,20 +439,47 @@ def list_tasks_manager(
     )
 
 
-@router.patch(
+@router.get(
     "/tasks/{task_id}",
     response_model=ResponseModel[TaskResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager Update Task API",
-    description="Update task details, status, priority, progress, or intern reassignment.",
+    summary="Manager View Task Detail API",
+    description="Fetch full details for a specific managed task.",
 )
-def update_task_manager(
+def get_task_detail(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_manager: User = Depends(get_current_manager),
+):
+    """Manager route handler for viewing a single task."""
+    task = TaskService.get_task_detail_manager(
+        db=db,
+        manager_user=current_manager,
+        task_id=task_id,
+    )
+    task_response = TaskResponse.model_validate(task)
+
+    return ResponseModel(
+        success=True,
+        message="Task details retrieved successfully",
+        data=task_response,
+    )
+
+
+@router.put(
+    "/tasks/{task_id}",
+    response_model=ResponseModel[TaskResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Manager Full Update Task API",
+    description="Update title, description, deadline, assigned intern, or status of a task.",
+)
+def update_task(
     task_id: int,
     task_in: TaskUpdateManager,
     db: Session = Depends(get_db),
     current_manager: User = Depends(get_current_manager),
 ):
-    """Manager route handler for updating a task."""
+    """Manager route handler for updating task details."""
     updated_task = TaskService.update_task_manager(
         db=db,
         manager_user=current_manager,
@@ -474,17 +495,75 @@ def update_task_manager(
     )
 
 
-# --- Manager Leave Routes (Phase 16) ---
+@router.delete(
+    "/tasks/{task_id}",
+    response_model=ResponseModel[None],
+    status_code=status.HTTP_200_OK,
+    summary="Manager Delete Task API",
+    description="Delete a task managed by the authenticated manager.",
+)
+def delete_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_manager: User = Depends(get_current_manager),
+):
+    """Manager route handler for deleting a task."""
+    TaskService.delete_task_manager(
+        db=db,
+        manager_user=current_manager,
+        task_id=task_id,
+    )
+
+    return ResponseModel(
+        success=True,
+        message="Task deleted successfully",
+        data=None,
+    )
+
+
+# --- Manager Attendance & Leave Routes ---
+
+@router.get(
+    "/attendance",
+    response_model=PaginatedResponseModel[AttendanceResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Manager View Team Attendance API",
+    description="View attendance records for all department interns with optional date and intern filters.",
+)
+def list_attendance_manager(
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(10, ge=1, le=100, description="Items per page"),
+    date: Optional[str] = Query(None, description="Filter by date YYYY-MM-DD"),
+    intern_id: Optional[int] = Query(None, description="Filter by intern ID"),
+    db: Session = Depends(get_db),
+    current_manager: User = Depends(get_current_manager),
+):
+    """Manager route handler for viewing team attendance."""
+    paginated_attendance = AttendanceService.list_attendance_manager(
+        db=db,
+        manager_user=current_manager,
+        page=page,
+        page_size=page_size,
+        date_str=date,
+        intern_id=intern_id,
+    )
+
+    return PaginatedResponseModel(
+        success=True,
+        message="Team attendance records retrieved successfully",
+        data=paginated_attendance,
+    )
+
 
 @router.get(
     "/leaves",
     response_model=PaginatedResponseModel[LeaveResponse],
     status_code=status.HTTP_200_OK,
-    summary="Manager List Leave Applications API",
-    description="List leave applications submitted by assigned interns.",
+    summary="Manager View Team Leave Applications API",
+    description="List all leave requests submitted by department interns with optional status filter.",
 )
 def list_leaves_manager(
-    page: int = Query(1, ge=1, description="Page number starting from 1"),
+    page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=100, description="Items per page"),
     status: Optional[str] = Query(None, description="Filter by leave status (PENDING, APPROVED, REJECTED)"),
     db: Session = Depends(get_db),

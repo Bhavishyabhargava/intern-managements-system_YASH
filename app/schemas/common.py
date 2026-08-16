@@ -1,5 +1,5 @@
 from typing import Generic, List, Optional, TypeVar
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 T = TypeVar("T")
 
@@ -11,6 +11,8 @@ class ResponseModel(BaseModel, Generic[T]):
     message: str = "Operation completed successfully"
     data: Optional[T] = None
 
+    model_config = ConfigDict(from_attributes=True, arbitrary_types_allowed=True)
+
 
 class PaginatedData(BaseModel, Generic[T]):
     """Container for paginated items with meta headers."""
@@ -21,6 +23,8 @@ class PaginatedData(BaseModel, Generic[T]):
     page_size: int
     total_pages: int
 
+    model_config = ConfigDict(from_attributes=True, arbitrary_types_allowed=True)
+
 
 class PaginatedResponseModel(BaseModel, Generic[T]):
     """Standard paginated API response wrapper."""
@@ -28,6 +32,8 @@ class PaginatedResponseModel(BaseModel, Generic[T]):
     success: bool = True
     message: str = "Data retrieved successfully"
     data: PaginatedData[T]
+
+    model_config = ConfigDict(from_attributes=True, arbitrary_types_allowed=True)
 
 
 class ErrorResponseModel(BaseModel):
@@ -37,3 +43,5 @@ class ErrorResponseModel(BaseModel):
     message: str
     error_code: str = "ERROR"
     data: Optional[dict] = None
+
+    model_config = ConfigDict(from_attributes=True)

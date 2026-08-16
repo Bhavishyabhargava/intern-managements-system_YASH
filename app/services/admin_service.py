@@ -1,10 +1,10 @@
+import logging
 import math
-import uuid
 from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
-from app.models.user import Manager
+from app.models.user import Manager, User
 from app.repositories.user import InternRepository, ManagerRepository, UserRepository
 from app.schemas.common import PaginatedData
 from app.schemas.user import (
@@ -12,39 +12,38 @@ from app.schemas.user import (
     ManagerCreate,
     ManagerDetailResponse,
     ManagerListItemResponse,
+    ManagerResponse,
     UserCreate,
     UserResponse,
+    UserUpdate,
 )
+from app.services.auth_service import AuthService
 from app.utils.constants import UserRole
 from app.utils.errors import BadRequestException, NotFoundException
 
+logger = logging.getLogger("ims_admin_service")
+
 
 class AdminService:
-    """Business Logic Service for System Administration workflows."""
+    """Business Logic Service for System Administrator operations."""
 
     @classmethod
-    def create_manager(cls, db: Session, manager_in: ManagerCreate) -> Manager:
+    def create_manager(cls, db: Session, manager_in: ManagerCreate) -> ManagerResponse:
         """
-        Admin workflow to register a new Manager account.
-        
-        Business Rules:
-        - Email must be unique across system (case-insensitive).
-        - Base user created with role MANAGER and is_active=False (admin approval required).
-        - Extended profile created in managers table.
+        Admin workflow to create a new Department Manager profile.
         """
-        # Rule 1: Email uniqueness check
+        init_password = manager_in.password or "Manager@123"
+        AuthService.validate_password_strength(init_password)
+
         existing_user = UserRepository.get_by_email(db, email=manager_in.email)
         if existing_user:
             raise BadRequestException("Email already exists", error_code="EMAIL_EXISTS")
 
-        # Determine password (use provided or generate temporary random password)
-        temp_pwd = manager_in.password if manager_in.password else f"Manager@{uuid.uuid4().hex[:8]}"
-        pwd_hash = hash_password(temp_pwd)
+        pwd_hash = hash_password(init_password)
 
-        # Rule 2: Create base User record (is_active=False for Manager)
         user_create = UserCreate(
             email=manager_in.email,
-            password=temp_pwd,
+            password=init_password,
             full_name=manager_in.full_name,
             role=UserRole.MANAGER,
         )
@@ -52,10 +51,9 @@ class AdminService:
             db=db,
             user_in=user_create,
             password_hash=pwd_hash,
-            is_active=False,
+            is_active=True,
         )
 
-        # Rule 3: Create linked Manager profile record
         manager = ManagerRepository.create(
             db=db,
             user_id=user.id,
@@ -63,7 +61,7 @@ class AdminService:
             phone=manager_in.phone,
         )
 
-        return manager
+        return ManagerResponse.model_validate(manager)
 
     @classmethod
     def list_managers(
@@ -76,7 +74,7 @@ class AdminService:
     ) -> PaginatedData[ManagerListItemResponse]:
         """List all managers with pagination, active status filtering, keyword search, and intern counts."""
         skip = (page - 1) * page_size
-        managers, total = ManagerRepository.list(
+        managers, total = ManagerRepository.list_managers(
             db=db,
             skip=skip,
             limit=page_size,
@@ -86,17 +84,21 @@ class AdminService:
 
         items = []
         for mgr in managers:
-            count = ManagerRepository.get_intern_count_for_manager(db, manager_id=mgr.id)
-            mgr_item = ManagerListItemResponse(
-                id=mgr.id,
-                user=UserResponse.model_validate(mgr.user),
-                department=mgr.department,
-                phone=mgr.phone,
-                intern_count=count,
-                created_at=mgr.created_at,
-                updated_at=mgr.updated_at,
-            )
-            items.append(mgr_item)
+            try:
+                count = ManagerRepository.get_intern_count_for_manager(db, manager_id=mgr.id)
+                items.append(
+                    ManagerListItemResponse(
+                        id=mgr.id,
+                        user=UserResponse.model_validate(mgr.user),
+                        department=mgr.department,
+                        phone=mgr.phone,
+                        intern_count=count,
+                        created_at=mgr.created_at,
+                        updated_at=mgr.updated_at,
+                    )
+                )
+            except Exception as e:
+                logger.error(f"Error building manager list item {mgr.id}: {e}")
 
         total_pages = math.ceil(total / page_size) if total > 0 else 0
 
@@ -116,39 +118,40 @@ class AdminService:
             raise NotFoundException("Manager not found", error_code="MANAGER_NOT_FOUND")
 
         interns, count = InternRepository.list_by_manager(db, manager_id=manager_id, skip=0, limit=100)
-        intern_responses = [InternResponse.model_validate(i) for i in interns]
+        intern_responses = []
+        for i in interns:
+            try:
+                intern_responses.append(InternResponse.model_validate(i))
+            except Exception as e:
+                logger.error(f"Error validating intern record {i.id}: {e}")
 
         return ManagerDetailResponse(
             id=mgr.id,
             user=UserResponse.model_validate(mgr.user),
             department=mgr.department,
             phone=mgr.phone,
-            interns=intern_responses,
-            projects_count=0,
-            tasks_count=0,
-            interns_count=count,
             created_at=mgr.created_at,
             updated_at=mgr.updated_at,
+            interns=intern_responses,
+            interns_count=count,
         )
 
     @classmethod
     def activate_manager(cls, db: Session, manager_id: int) -> Manager:
-        """Activate an inactive manager account, allowing them to authenticate into the system."""
+        """Activate a manager account."""
         mgr = ManagerRepository.get_by_id(db, manager_id=manager_id)
         if not mgr:
             raise NotFoundException("Manager not found", error_code="MANAGER_NOT_FOUND")
 
-        UserRepository.update(db, db_user=mgr.user, user_in={"is_active": True})
-        db.refresh(mgr)
+        UserRepository.update(db=db, db_user=mgr.user, user_in=UserUpdate(is_active=True))
         return mgr
 
     @classmethod
     def deactivate_manager(cls, db: Session, manager_id: int) -> Manager:
-        """Deactivate an active manager account, immediately revoking login authorization."""
+        """Deactivate a manager account."""
         mgr = ManagerRepository.get_by_id(db, manager_id=manager_id)
         if not mgr:
             raise NotFoundException("Manager not found", error_code="MANAGER_NOT_FOUND")
 
-        UserRepository.update(db, db_user=mgr.user, user_in={"is_active": False})
-        db.refresh(mgr)
+        UserRepository.update(db=db, db_user=mgr.user, user_in=UserUpdate(is_active=False))
         return mgr

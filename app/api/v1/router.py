@@ -1,7 +1,10 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import admin, auth, health, intern, manager, notification
+from app.api.v1.endpoints import admin, ai, auth, health, intern, manager, notification
 
 api_router = APIRouter()
+
+# Include AI & Intelligent Features endpoints (/api/v1/ai)
+api_router.include_router(ai.router, tags=["AI & Intelligent Features"])
 
 # Include Admin endpoints (/api/v1/admin)
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin Management"])

@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     EMAILS_FROM_NAME: str = "IMS Platform"
     FRONTEND_URL: str = "http://localhost:3000"
 
+    # AI & Google Gemini Configuration
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL_FLASH: str = "gemini-1.5-flash"
+    GEMINI_MODEL_PRO: str = "gemini-1.5-pro"
+
     # CORS Settings
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",

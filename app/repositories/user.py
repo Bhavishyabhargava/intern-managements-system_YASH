@@ -152,6 +152,11 @@ class ManagerRepository:
         managers = query.order_by(Manager.created_at.desc()).offset(skip).limit(limit).all()
         return managers, total
 
+    @staticmethod
+    def get_intern_count_for_manager(db: Session, manager_id: int) -> int:
+        """Count total interns assigned to a manager."""
+        return db.query(Intern).filter(Intern.manager_id == manager_id).count()
+
 
 class InternRepository:
     """Data Access Layer for Intern profile CRUD operations."""

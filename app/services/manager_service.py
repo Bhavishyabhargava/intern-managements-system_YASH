@@ -1,17 +1,20 @@
 import logging
 import math
+import uuid
 from datetime import datetime
-from typing import Tuple
+from typing import Any, Tuple
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
+from app.models.notification import Notification
 from app.models.user import Intern, Manager, User
 from app.repositories.user import InternRepository, ManagerRepository, UserRepository
 from app.schemas.common import PaginatedData
+from app.schemas.notification import ScheduleMeetingRequest, ScheduleMeetingResponse
 from app.schemas.user import InternCreate, InternResponse, InternUpdate, UserCreate
 from app.services.auth_service import AuthService
 from app.services.email_service import EmailService
-from app.utils.constants import UserRole
+from app.utils.constants import NotificationType, UserRole
 from app.utils.errors import BadRequestException, NotFoundException
 
 logger = logging.getLogger("ims_manager_service")
@@ -59,46 +62,43 @@ class ManagerService:
             db=db,
             user_id=user.id,
             manager_id=manager_profile.id,
-            college=intern_in.college,
-            major=intern_in.major,
+            intern_in=intern_in,
         )
 
         try:
             EmailService.send_welcome_intern_email(
-                to_email=intern_in.email,
-                full_name=intern_in.full_name,
+                to_email=user.email,
+                full_name=user.full_name,
                 raw_password=intern_in.password,
                 manager_name=manager_user.full_name,
-                technology=intern_in.major if intern_in.major else "Software Engineering",
-                start_date=datetime.now().strftime("%B %d, %Y"),
+                technology=intern.major,
+                start_date=intern.start_date.strftime("%Y-%m-%d") if intern.start_date else None,
             )
         except Exception as e:
-            logger.error(f"Failed to send email notification to {intern_in.email}: {e}")
+            logger.warning(f"Could not send welcome email: {e}")
 
         return intern
 
     @classmethod
-    def list_assigned_interns(
+    def list_interns(
         cls,
         db: Session,
         manager_user: User,
         page: int = 1,
         page_size: int = 10,
-    ) -> PaginatedData[InternResponse]:
-        """List all interns assigned to the calling manager with pagination."""
+        search: str = None,
+    ) -> PaginatedData[Any]:
+        """List all interns assigned to this manager."""
         manager_profile = cls.get_profile(db, manager_user)
-
         skip = (page - 1) * page_size
-        interns, total = InternRepository.list_by_manager(
+        items, total = InternRepository.list_by_manager(
             db=db,
             manager_id=manager_profile.id,
             skip=skip,
             limit=page_size,
         )
 
-        items = [InternResponse.model_validate(i) for i in interns]
-        total_pages = math.ceil(total / page_size) if total > 0 else 0
-
+        total_pages = math.ceil(total / page_size) if total > 0 else 1
         return PaginatedData(
             items=items,
             total=total,
@@ -142,3 +142,68 @@ class ManagerService:
         """Delete/remove an intern profile."""
         intern = cls.get_intern_detail(db, manager_user=manager_user, intern_id=intern_id)
         InternRepository.delete(db=db, db_intern=intern)
+
+    @classmethod
+    def schedule_sync_meeting(
+        cls,
+        db: Session,
+        manager_user: User,
+        payload: ScheduleMeetingRequest,
+    ) -> ScheduleMeetingResponse:
+        """
+        Schedule a 1-on-1 Google Meet sync with an intern and dispatch live in-app and email notifications.
+        """
+        intern = cls.get_intern_detail(db, manager_user=manager_user, intern_id=payload.intern_id)
+        intern_user = intern.user
+        if not intern_user:
+            raise NotFoundException("Intern user account not found", error_code="USER_NOT_FOUND")
+
+        # Generate standard Google Meet link if not provided
+        meet_link = payload.meeting_link
+        if not meet_link or not meet_link.strip():
+            random_code = f"{uuid.uuid4().hex[:3]}-{uuid.uuid4().hex[3:7]}-{uuid.uuid4().hex[7:10]}"
+            meet_link = f"https://meet.google.com/{random_code}"
+
+        # Create in-app Notification for Intern
+        notif_msg = (
+            f"Manager {manager_user.full_name} has scheduled a 1-on-1 sync meeting.\n"
+            f"📅 Time: {payload.scheduled_time}\n"
+            f"🔗 Meet Link: {meet_link}\n"
+            f"📝 Agenda: {payload.agenda or 'Performance review and technical sprint sync'}"
+        )
+
+        notification = Notification(
+            user_id=intern_user.id,
+            title=f"📹 1-on-1 Sync: {payload.title}",
+            message=notif_msg,
+            type=NotificationType.INFO.value,
+            is_read=False,
+            created_at=datetime.utcnow(),
+        )
+        db.add(notification)
+        db.commit()
+        db.refresh(notification)
+
+        # Dispatch SMTP Email to Intern
+        try:
+            EmailService.send_meeting_notification_email(
+                to_email=intern_user.email,
+                intern_name=intern_user.full_name,
+                manager_name=manager_user.full_name,
+                meeting_title=payload.title,
+                scheduled_time=payload.scheduled_time,
+                meeting_link=meet_link,
+                agenda=payload.agenda,
+            )
+        except Exception as e:
+            logger.warning(f"Could not send meeting notification email: {e}")
+
+        return ScheduleMeetingResponse(
+            intern_id=intern.id,
+            intern_name=intern_user.full_name,
+            title=payload.title,
+            scheduled_time=payload.scheduled_time,
+            meeting_link=meet_link,
+            agenda=payload.agenda,
+            notification_id=notification.id,
+        )

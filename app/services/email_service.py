@@ -58,286 +58,125 @@ class EmailService:
         start_date: Optional[str] = None,
     ) -> bool:
         """
-        Trigger official YASH Technologies welcome email template to newly registered intern.
+        Send a professional HTML welcome email to a newly registered intern.
         """
-        subject = f"Welcome to YASH Technologies - Intern Management System"
-        login_url = f"{settings.FRONTEND_URL}/login"
-        mgr_str = manager_name if manager_name else "Department Manager"
-        tech_str = technology if technology else "Software Engineering"
-        date_str = start_date if start_date else datetime.now().strftime("%B %d, %Y")
-        year_str = str(datetime.now().year)
+        subject = "Welcome to YASH Technologies - Intern Management System"
+        login_url = settings.FRONTEND_URL or "http://localhost:3000"
+        year_str = str(datetime.utcnow().year)
 
-        pwd_html = (
-            f"<tr><td class='detail-label'>Password</td><td class='detail-value'>{raw_password}</td></tr>"
-            if raw_password
-            else ""
-        )
+        manager_display = manager_name or "Assigned Department Manager"
+        tech_display = technology or "Full Stack Engineering"
+        start_display = start_date or "Immediate"
+        pwd_display = raw_password if raw_password else "Set during registration"
 
         html_content = f"""<!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
     <title>Welcome to YASH Technologies</title>
     <style>
-        body {{
-            margin: 0;
-            padding: 0;
-            background-color: #f4f7fb;
-            font-family: Arial, Helvetica, sans-serif;
-            color: #263238;
-        }}
-        table {{
-            border-spacing: 0;
-            border-collapse: collapse;
-        }}
-        .email-wrapper {{
-            width: 100%;
-            background-color: #f4f7fb;
-            padding: 40px 15px;
-        }}
-        .email-container {{
-            width: 100%;
-            max-width: 650px;
-            margin: 0 auto;
-            background-color: #ffffff;
-            border-radius: 12px;
-            overflow: hidden;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
-        }}
-        .header {{
-            background-color: #0b4f9c;
-            padding: 28px 40px;
-            text-align: center;
-        }}
-        .logo {{
-            color: #ffffff;
-            font-size: 26px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-        }}
-        .tagline {{
-            color: #dbeafe;
-            font-size: 13px;
-            margin-top: 6px;
-        }}
-        .content {{
-            padding: 40px;
-        }}
-        .welcome-title {{
-            font-size: 28px;
-            color: #172b4d;
-            margin: 0 0 20px;
-        }}
-        .content p {{
-            font-size: 15px;
-            line-height: 1.7;
-            color: #4b5563;
-            margin: 0 0 16px;
-        }}
-        .highlight-box {{
-            background-color: #f0f6ff;
-            border-left: 4px solid #0b4f9c;
-            padding: 20px;
-            margin: 25px 0;
-            border-radius: 6px;
-        }}
-        .highlight-box table {{
-            width: 100%;
-        }}
-        .detail-label {{
-            color: #6b7280;
-            font-size: 13px;
-            padding: 7px 0;
-            width: 40%;
-        }}
-        .detail-value {{
-            color: #172b4d;
-            font-size: 14px;
-            font-weight: 600;
-            padding: 7px 0;
-        }}
-        .button-container {{
-            text-align: center;
-            margin: 30px 0;
-        }}
-        .button {{
-            display: inline-block;
-            background-color: #0b4f9c;
-            color: #ffffff !important;
-            text-decoration: none;
-            padding: 13px 28px;
-            border-radius: 6px;
-            font-size: 14px;
-            font-weight: 600;
-        }}
-        .note {{
-            background-color: #fff8e6;
-            border: 1px solid #f4d58d;
-            padding: 15px;
-            border-radius: 6px;
-            margin-top: 25px;
-        }}
-        .note p {{
-            margin: 0;
-            font-size: 13px;
-            color: #795548;
-        }}
-        .footer {{
-            background-color: #f8fafc;
-            border-top: 1px solid #e5e7eb;
-            padding: 25px 40px;
-            text-align: center;
-        }}
-        .footer p {{
-            margin: 5px 0;
-            color: #6b7280;
-            font-size: 12px;
-            line-height: 1.6;
-        }}
-        .footer strong {{
-            color: #374151;
-        }}
-        @media screen and (max-width: 600px) {{
-            .content {{
-                padding: 30px 22px;
-            }}
-            .header {{
-                padding: 25px 20px;
-            }}
-            .footer {{
-                padding: 22px;
-            }}
-            .welcome-title {{
-                font-size: 24px;
-            }}
-        }}
+        body {{ font-family: Arial, sans-serif; background-color: #f4f6f9; margin: 0; padding: 0; }}
+        .container {{ width: 100%; max-width: 600px; margin: 20px auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }}
+        .header {{ background-color: #4169E1; padding: 30px; text-align: center; color: #ffffff; }}
+        .content {{ padding: 30px; color: #333333; line-height: 1.6; }}
+        .btn {{ display: inline-block; padding: 12px 24px; background-color: #4169E1; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; margin: 20px 0; }}
+        .details-box {{ background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px; margin: 20px 0; }}
+        .footer {{ background-color: #f8fafc; padding: 20px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }}
     </style>
 </head>
 <body>
-
-<table class="email-wrapper" width="100%">
-    <tr>
-        <td>
-            <table class="email-container">
-                <!-- HEADER -->
-                <tr>
-                    <td class="header">
-                        <div class="logo">
-                            YASH Technologies
-                        </div>
-                        <div class="tagline">
-                            Intern Management System
-                        </div>
-                    </td>
-                </tr>
-
-                <!-- CONTENT -->
-                <tr>
-                    <td class="content">
-                        <h1 class="welcome-title">
-                            Welcome, {full_name}!
-                        </h1>
-
-                        <p>
-                            We are delighted to have you on board with
-                            <strong>YASH Technologies</strong>.
-                        </p>
-
-                        <p>
-                            Your internship profile has been successfully
-                            registered in our Intern Management System. We are
-                            excited to have you join our team and look forward
-                            to supporting you throughout your internship journey.
-                        </p>
-
-                        <!-- INTERN DETAILS -->
-                        <div class="highlight-box">
-                            <table>
-                                <tr>
-                                    <td class="detail-label">Name</td>
-                                    <td class="detail-value">{full_name}</td>
-                                </tr>
-                                <tr>
-                                    <td class="detail-label">Email</td>
-                                    <td class="detail-value">{to_email}</td>
-                                </tr>
-                                <tr>
-                                    <td class="detail-label">Manager</td>
-                                    <td class="detail-value">{mgr_str}</td>
-                                </tr>
-                                <tr>
-                                    <td class="detail-label">Technology / Domain</td>
-                                    <td class="detail-value">{tech_str}</td>
-                                </tr>
-                                <tr>
-                                    <td class="detail-label">Internship Start Date</td>
-                                    <td class="detail-value">{date_str}</td>
-                                </tr>
-                                {pwd_html}
-                            </table>
-                        </div>
-
-                        <p>
-                            You can now access the Intern Management System
-                            using your registered credentials. The platform
-                            will help you manage your internship activities,
-                            attendance, documents, tasks and other important
-                            information.
-                        </p>
-
-                        <!-- LOGIN BUTTON -->
-                        <div class="button-container">
-                            <a href="{login_url}" class="button" target="_blank">
-                                Access Intern Portal
-                            </a>
-                        </div>
-
-                        <p>
-                            We encourage you to make the most of this
-                            opportunity, stay engaged, and reach out to your
-                            manager whenever you need guidance or assistance.
-                        </p>
-
-                        <p>
-                            Once again, welcome to the team. We wish you a
-                            successful and rewarding internship experience!
-                        </p>
-
-                        <p>
-                            Regards,<br>
-                            <strong>YASH Technologies</strong><br>
-                            Intern Management Team
-                        </p>
-
-                        <!-- SECURITY / INFORMATION NOTE -->
-                        <div class="note">
-                            <p>
-                                <strong>Important:</strong>
-                                This email was automatically generated by the
-                                Intern Management System. Please do not reply
-                                to this email.
-                            </p>
-                        </div>
-                    </td>
-                </tr>
-
-                <!-- FOOTER -->
-                <tr>
-                    <td class="footer">
-                        <p><strong>YASH Technologies</strong></p>
-                        <p>Intern Management System</p>
-                        <p>This is an automated notification.</p>
-                        <p>© {year_str} YASH Technologies. All rights reserved.</p>
-                    </td>
-                </tr>
-            </table>
-        </td>
-    </tr>
-</table>
-
+<div class="container">
+    <div class="header">
+        <h2>YASH Technologies</h2>
+        <p>Intern Management System</p>
+    </div>
+    <div class="content">
+        <h3>Welcome, {full_name}! 👋</h3>
+        <p>Congratulations and welcome to the team! Your intern account has been provisioned on the IMS platform.</p>
+        <div class="details-box">
+            <p><strong>Email:</strong> {to_email}</p>
+            <p><strong>Temporary Password:</strong> {pwd_display}</p>
+            <p><strong>Department Manager:</strong> {manager_display}</p>
+            <p><strong>Assigned Stream:</strong> {tech_display}</p>
+        </div>
+        <p><a href="{login_url}" class="btn" style="color: #ffffff;">Log In to IMS Portal</a></p>
+        <p>Best regards,<br/><strong>YASH Technologies Engineering Team</strong></p>
+    </div>
+    <div class="footer">
+        <p>© {year_str} YASH Technologies. All rights reserved.</p>
+    </div>
+</div>
 </body>
-</html>
-"""
+</html>"""
+        return cls.send_email_smtp(to_email=to_email, subject=subject, html_content=html_content)
+
+    @classmethod
+    def send_meeting_notification_email(
+        cls,
+        to_email: str,
+        intern_name: str,
+        manager_name: str,
+        meeting_title: str,
+        scheduled_time: str,
+        meeting_link: str,
+        agenda: Optional[str] = None,
+    ) -> bool:
+        """
+        Send an instant Google Meet 1-on-1 Sync Meeting invitation email to the intern.
+        """
+        subject = f"📹 1-on-1 Sync Meeting Scheduled: {meeting_title}"
+        year_str = str(datetime.utcnow().year)
+        agenda_display = agenda or "Performance sync, sprint review, and technical check-in."
+
+        html_content = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>1-on-1 Sync Meeting</title>
+    <style>
+        body {{ font-family: Arial, sans-serif; background-color: #f4f6f9; margin: 0; padding: 0; }}
+        .container {{ width: 100%; max-width: 600px; margin: 20px auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }}
+        .header {{ background: linear-gradient(135deg, #4169E1 0%, #1e40af 100%); padding: 30px; text-align: center; color: #ffffff; }}
+        .content {{ padding: 30px; color: #333333; line-height: 1.6; font-size: 14px; }}
+        .btn {{ display: inline-block; padding: 14px 28px; background-color: #059669; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 15px; margin: 20px 0; }}
+        .details-box {{ background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px; margin: 20px 0; }}
+        .details-box p {{ margin: 6px 0; }}
+        .footer {{ background-color: #f8fafc; padding: 20px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }}
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h2 style="margin: 0;">YASH Technologies</h2>
+        <p style="margin: 5px 0 0 0; opacity: 0.9;">1-on-1 Manager Sync Meeting</p>
+    </div>
+    <div class="content">
+        <h3 style="color: #1e293b; margin-top: 0;">Hello {intern_name},</h3>
+        <p>Your supervising manager <strong>{manager_name}</strong> has scheduled a 1-on-1 Google Meet sync session with you.</p>
+        
+        <div class="details-box">
+            <p><strong>📌 Meeting Topic:</strong> {meeting_title}</p>
+            <p><strong>⏰ Scheduled Time:</strong> {scheduled_time}</p>
+            <p><strong>👤 Host Manager:</strong> {manager_name}</p>
+            <p><strong>📝 Agenda:</strong> {agenda_display}</p>
+        </div>
+
+        <div style="text-align: center;">
+            <a href="{meeting_link}" target="_blank" class="btn">🟢 Join Google Meet Now</a>
+        </div>
+
+        <p style="font-size: 12px; color: #64748b;">Or copy this direct meeting URL into your browser:<br/>
+        <a href="{meeting_link}" style="color: #4169E1;">{meeting_link}</a></p>
+
+        <p>Please ensure you join on time and have your IMS portal open for review.</p>
+        
+        <p>Best regards,<br/><strong>{manager_name}</strong><br/>YASH Technologies</p>
+    </div>
+    <div class="footer">
+        <p>© {year_str} YASH Technologies IMS Platform • Automated Meeting Dispatch</p>
+    </div>
+</div>
+</body>
+</html>"""
 
         return cls.send_email_smtp(to_email=to_email, subject=subject, html_content=html_content)

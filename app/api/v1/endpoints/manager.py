@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_manager, get_db
 from app.models.user import User
@@ -10,13 +10,20 @@ from app.schemas.leave import LeaveActionRequest, LeaveResponse
 from app.schemas.notification import ScheduleMeetingRequest, ScheduleMeetingResponse
 from app.schemas.project import ProjectCreate, ProjectResponse, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskResponse, TaskUpdateManager
-from app.schemas.user import InternCreate, InternResponse, InternUpdate, ManagerResponse
+from app.schemas.user import (
+    BulkInternUploadResponse,
+    InternCreate,
+    InternResponse,
+    InternUpdate,
+    ManagerResponse,
+)
 from app.services.attendance_service import AttendanceService
 from app.services.dashboard_service import DashboardService
 from app.services.leave_service import LeaveService
 from app.services.manager_service import ManagerService
 from app.services.project_service import ProjectService
 from app.services.task_service import TaskService
+from app.utils.errors import BadRequestException
 
 router = APIRouter()
 
@@ -92,6 +99,35 @@ def register_intern(
         success=True,
         message="Intern registered successfully under your department",
         data=intern_response,
+    )
+
+
+@router.post(
+    "/interns/bulk-upload",
+    response_model=ResponseModel[BulkInternUploadResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Manager Bulk CSV Interns Registration API",
+    description="Upload a CSV file with multiple intern records to register them in batch and dispatch welcome emails.",
+)
+async def bulk_upload_interns(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_manager: User = Depends(get_current_manager),
+):
+    """Batch register interns via uploaded CSV file."""
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise BadRequestException("Please upload a valid .csv file format", error_code="INVALID_CSV")
+
+    content = await file.read()
+    res = ManagerService.bulk_register_interns_csv(
+        db=db,
+        manager_user=current_manager,
+        csv_file_bytes=content,
+    )
+    return ResponseModel(
+        success=True,
+        message=f"Bulk upload complete: {res.successful_count} registered, {res.failed_count} skipped/errors",
+        data=res,
     )
 
 

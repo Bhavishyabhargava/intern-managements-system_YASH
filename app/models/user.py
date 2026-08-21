@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import backref, relationship
 from app.database.base import Base
 from app.utils.constants import UserRole
@@ -39,7 +39,8 @@ class User(Base):
 class Admin(Base):
     """
     Extended profile for System Administrators.
-    1:1 Relationship with User model.
+    Relationships:
+    - 1:1 with User model
     """
 
     __tablename__ = "admins"
@@ -52,7 +53,6 @@ class Admin(Base):
         nullable=False,
         index=True,
     )
-    admin_notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -127,6 +127,10 @@ class Intern(Base):
     )
     college = Column(String(255), nullable=True)
     major = Column(String(255), nullable=True)
+    phone = Column(String(50), nullable=True)
+    start_date = Column(Date, nullable=True)
+    end_date = Column(Date, nullable=True)
+    avatar_url = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

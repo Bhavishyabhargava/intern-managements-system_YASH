@@ -1,20 +1,77 @@
 from datetime import date
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_intern, get_db
 from app.models.user import User
-from app.schemas.attendance import AttendanceMarkRequest, AttendanceResponse
+from app.repositories.user import InternRepository
+from app.schemas.attendance import AttendanceMarkRequest, AttendanceResponse, NetworkStatusResponse
 from app.schemas.common import PaginatedResponseModel, ResponseModel
 from app.schemas.dashboard import InternDashboardResponse
 from app.schemas.leave import LeaveRequestCreate, LeaveResponse
 from app.schemas.task import TaskResponse, TaskUpdateIntern
+from app.schemas.user import InternResponse
 from app.services.attendance_service import AttendanceService
 from app.services.dashboard_service import DashboardService
 from app.services.leave_service import LeaveService
 from app.services.task_service import TaskService
 
 router = APIRouter()
+
+
+class AvatarUploadPayload(BaseModel):
+    avatar_url: str
+
+
+# --- Intern Profile & Avatar Routes ---
+
+@router.get(
+    "/profile",
+    response_model=ResponseModel[InternResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Intern View Own Profile API",
+)
+def get_intern_profile(
+    db: Session = Depends(get_db),
+    current_intern: User = Depends(get_current_intern),
+):
+    """Retrieve logged-in intern profile."""
+    intern = InternRepository.get_by_user_id(db, user_id=current_intern.id)
+    if not intern:
+        intern = InternRepository.create(db, user_id=current_intern.id)
+    return ResponseModel(
+        success=True,
+        message="Intern profile retrieved successfully",
+        data=InternResponse.model_validate(intern),
+    )
+
+
+@router.post(
+    "/avatar",
+    response_model=ResponseModel[InternResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Intern Upload / Update Avatar API",
+    description="Uploads profile picture / avatar URL for intern.",
+)
+def update_intern_avatar(
+    payload: AvatarUploadPayload,
+    db: Session = Depends(get_db),
+    current_intern: User = Depends(get_current_intern),
+):
+    """Update profile avatar image for logged-in intern."""
+    intern = InternRepository.get_by_user_id(db, user_id=current_intern.id)
+    if not intern:
+        intern = InternRepository.create(db, user_id=current_intern.id)
+    intern.avatar_url = payload.avatar_url
+    db.add(intern)
+    db.commit()
+    db.refresh(intern)
+    return ResponseModel(
+        success=True,
+        message="Profile photo updated successfully!",
+        data=InternResponse.model_validate(intern),
+    )
 
 
 # --- Intern Dashboard Route (Phase 17) ---
@@ -135,7 +192,35 @@ def update_task_intern(
     )
 
 
-# --- Intern Attendance Routes (Phase 15) ---
+# --- Intern Attendance Routes (Phase 15: WiFi Geofencing & Live Timer) ---
+
+@router.get(
+    "/attendance/network-status",
+    response_model=ResponseModel[NetworkStatusResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Intern WiFi Network Geofence & Live Timer Status API",
+    description="Check if intern is currently connected to authorized Office WiFi and fetch active session timer seconds.",
+)
+def get_network_status(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_intern: User = Depends(get_current_intern),
+):
+    """Fetch client WiFi verification status and active work timer."""
+    forwarded = request.headers.get("X-Forwarded-For")
+    client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "127.0.0.1")
+
+    res = AttendanceService.get_network_and_timer_status(
+        db=db,
+        intern_user=current_intern,
+        client_ip=client_ip,
+    )
+    return ResponseModel(
+        success=True,
+        message="Network status retrieved",
+        data=res,
+    )
+
 
 @router.post(
     "/attendance",
@@ -143,29 +228,36 @@ def update_task_intern(
     status_code=status.HTTP_200_OK,
     summary="Intern Mark Daily Attendance API",
     description="""
-    Mark daily check-in or check-out for today.
+    Mark daily check-in or check-out strictly on Office WiFi.
     
     Validation & Rules:
-    - `action="check_in"`: Records check-in time and sets status to `HALF_DAY`. Blocks duplicate check-in.
+    - Verifies client connection to approved Office WiFi subnet / token.
+    - `action="check_in"`: Records check-in time and initializes active work timer.
     - `action="check_out"`: Requires prior check-in for today. Records check-out time and updates status to `PRESENT`.
     """,
 )
 def mark_attendance(
     attendance_in: AttendanceMarkRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_intern: User = Depends(get_current_intern),
 ):
-    """Intern route handler for marking attendance."""
+    """Intern route handler for marking attendance with WiFi verification."""
+    forwarded = request.headers.get("X-Forwarded-For")
+    client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "127.0.0.1")
+
     record = AttendanceService.mark_attendance(
         db=db,
         intern_user=current_intern,
         action=attendance_in.action,
+        client_ip=client_ip,
+        network_token=attendance_in.network_token,
     )
     attendance_response = AttendanceResponse.model_validate(record)
 
     return ResponseModel(
         success=True,
-        message=f"Attendance {attendance_in.action} marked successfully",
+        message=f"Attendance {attendance_in.action} marked successfully on Office WiFi",
         data=attendance_response,
     )
 

@@ -7,7 +7,7 @@ from app.utils.constants import AttendanceStatus
 
 class Attendance(Base):
     """
-    Attendance SQLAlchemy ORM model for daily intern check-in and check-out tracking.
+    Attendance SQLAlchemy ORM model for daily intern check-in and check-out tracking with network verification.
     
     Relationships:
     - N:1 with Intern model (intern_id, ON DELETE CASCADE)
@@ -26,6 +26,9 @@ class Attendance(Base):
     check_in_time = Column(Time, nullable=True)
     check_out_time = Column(Time, nullable=True)
     status = Column(String(50), nullable=False, default=AttendanceStatus.ABSENT.value, index=True)
+    network_name = Column(String(100), nullable=True)
+    client_ip = Column(String(50), nullable=True)
+    total_working_minutes = Column(Integer, nullable=True, default=0)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -39,4 +42,4 @@ class Attendance(Base):
     )
 
     def __repr__(self) -> str:
-        return f"<Attendance(id={self.id}, intern_id={self.intern_id}, date={self.date}, status='{self.status}')>"
+        return f"<Attendance(id={self.id}, intern_id={self.intern_id}, date={self.date}, status='{self.status}', network='{self.network_name}')>"

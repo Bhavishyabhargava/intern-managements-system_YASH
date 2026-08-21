@@ -8,6 +8,7 @@ from app.models.attendance import Attendance
 from app.models.leave import LeaveRequest
 from app.models.notification import Notification
 from app.models.project import Project
+from app.models.submission import ProjectSubmission, SubmissionStatus
 from app.models.task import Task
 from app.models.user import Admin, Intern, Manager, User
 
@@ -23,4 +24,6 @@ __all__ = [
     "LeaveRequest",
     "ActivityLog",
     "Notification",
+    "ProjectSubmission",
+    "SubmissionStatus",
 ]

@@ -23,13 +23,19 @@ class AttendanceRepository:
         target_date: date,
         check_in_time: time,
         status: str = AttendanceStatus.HALF_DAY.value,
+        network_name: Optional[str] = None,
+        client_ip: Optional[str] = None,
+        total_working_minutes: Optional[int] = 0,
     ) -> Attendance:
-        """Create new Attendance record (check-in)."""
+        """Create new Attendance record (check-in) with network verification."""
         record = Attendance(
             intern_id=intern_id,
             date=target_date,
             check_in_time=check_in_time,
             status=status,
+            network_name=network_name,
+            client_ip=client_ip,
+            total_working_minutes=total_working_minutes or 0,
         )
         db.add(record)
         db.commit()
@@ -42,12 +48,21 @@ class AttendanceRepository:
         db_attendance: Attendance,
         check_out_time: Optional[time] = None,
         status: Optional[str] = None,
+        network_name: Optional[str] = None,
+        client_ip: Optional[str] = None,
+        total_working_minutes: Optional[int] = None,
     ) -> Attendance:
-        """Update existing Attendance record (check-out or status recalculation)."""
+        """Update existing Attendance record (check-out, network info, or status recalculation)."""
         if check_out_time is not None:
             db_attendance.check_out_time = check_out_time
         if status is not None:
             db_attendance.status = status
+        if network_name is not None:
+            db_attendance.network_name = network_name
+        if client_ip is not None:
+            db_attendance.client_ip = client_ip
+        if total_working_minutes is not None:
+            db_attendance.total_working_minutes = total_working_minutes
 
         db.add(db_attendance)
         db.commit()

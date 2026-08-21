@@ -1,6 +1,7 @@
 import logging
+from datetime import date
 from typing import List, Optional, Tuple
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.models.user import Intern, Manager, User
@@ -166,15 +167,23 @@ class InternRepository:
         db: Session,
         user_id: int,
         manager_id: Optional[int] = None,
-        college: str = "General",
-        major: str = "General",
+        college: Optional[str] = "General",
+        major: Optional[str] = "General",
+        phone: Optional[str] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        avatar_url: Optional[str] = None,
     ) -> Intern:
         """Create a new Intern profile linked to a User."""
         intern = Intern(
             user_id=user_id,
             manager_id=manager_id,
-            college=college,
-            major=major,
+            college=college or "General",
+            major=major or "General",
+            phone=phone.strip() if phone else None,
+            start_date=start_date,
+            end_date=end_date,
+            avatar_url=avatar_url.strip() if avatar_url else None,
         )
         db.add(intern)
         db.commit()
@@ -205,13 +214,49 @@ class InternRepository:
         manager_id: int,
         skip: int = 0,
         limit: int = 10,
+        search: Optional[str] = None,
     ) -> Tuple[List[Intern], int]:
-        """List interns assigned to a specific manager or unassigned."""
-        query = db.query(Intern).filter(
-            (Intern.manager_id == manager_id) | (Intern.manager_id == None)
+        """
+        List interns assigned to a specific manager or unassigned.
+        Active interns appear first, ended tenures appear last,
+        with alphabetical ordering by full name (A-Z) in both groups.
+        """
+        today = date.today()
+        # 0 = active / ongoing / future, 1 = tenure ended
+        is_tenure_ended = case(
+            (Intern.end_date != None, case((Intern.end_date < today, 1), else_=0)),
+            else_=0
         )
+
+        query = (
+            db.query(Intern)
+            .outerjoin(User, Intern.user_id == User.id)
+            .filter(
+                (Intern.manager_id == manager_id) | (Intern.manager_id.is_(None))
+            )
+        )
+
+        if search and search.strip():
+            search_pattern = f"%{search.strip().lower()}%"
+            query = query.filter(
+                (func.lower(User.email).like(search_pattern))
+                | (func.lower(User.full_name).like(search_pattern))
+                | (func.lower(Intern.college).like(search_pattern))
+                | (func.lower(Intern.major).like(search_pattern))
+                | (func.lower(Intern.phone).like(search_pattern))
+            )
+
         total = query.count()
-        interns = query.order_by(Intern.created_at.desc()).offset(skip).limit(limit).all()
+        interns = (
+            query.order_by(
+                is_tenure_ended.asc(),
+                func.coalesce(func.lower(User.full_name), '').asc(),
+                Intern.created_at.desc(),
+            )
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
         return interns, total
 
     @staticmethod
@@ -223,14 +268,32 @@ class InternRepository:
         """Update existing Intern profile and linked User attributes."""
         update_data = intern_in.model_dump(exclude_unset=True)
 
+        # Update full name if first_name / last_name or full_name provided
         if "full_name" in update_data and update_data["full_name"]:
             db_intern.user.full_name = update_data["full_name"].strip()
+        elif "first_name" in update_data or "last_name" in update_data:
+            fn = update_data.get("first_name", "") or ""
+            ln = update_data.get("last_name", "") or ""
+            if fn or ln:
+                db_intern.user.full_name = f"{fn} {ln}".strip()
 
         if "college" in update_data and update_data["college"]:
             db_intern.college = update_data["college"].strip()
 
         if "major" in update_data and update_data["major"]:
             db_intern.major = update_data["major"].strip()
+
+        if "phone" in update_data:
+            db_intern.phone = update_data["phone"].strip() if update_data["phone"] else None
+
+        if "start_date" in update_data:
+            db_intern.start_date = update_data["start_date"]
+
+        if "end_date" in update_data:
+            db_intern.end_date = update_data["end_date"]
+
+        if "avatar_url" in update_data:
+            db_intern.avatar_url = update_data["avatar_url"].strip() if update_data["avatar_url"] else None
 
         db.add(db_intern)
         db.commit()

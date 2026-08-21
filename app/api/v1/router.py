@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1.endpoints import admin, ai, auth, health, intern, manager, notification
+from app.api.v1.endpoints import admin, ai, auth, health, intern, manager, notification, submission
 
 api_router = APIRouter()
 
@@ -14,6 +14,9 @@ api_router.include_router(manager.router, prefix="/manager", tags=["Manager Mana
 
 # Include Intern endpoints (/api/v1/intern)
 api_router.include_router(intern.router, prefix="/intern", tags=["Intern Management"])
+
+# Include Project Submission endpoints (/api/v1/submissions)
+api_router.include_router(submission.router, prefix="/submissions", tags=["Project Submissions"])
 
 # Include Notification endpoints (/api/v1/notifications)
 api_router.include_router(notification.router, prefix="/notifications", tags=["Notification System"])
